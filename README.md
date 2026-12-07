@@ -15,6 +15,7 @@
 | `cabinet.py` | 可信开封柜：封卷发行、交接回单、补发换代、柜内合份；卷钥不出柜 |
 | `workbench.py` | 柜外恢复台：只收实有份、从副本取页、双重核对、落恢复单 |
 | `policy.py` | 两种互斥保障单（SITE_RECOVERY 2-of-4 / SPLIT_SITE 3-of-4） |
+| `restoration.py` | 修裱施作端：经签任务→可写边界→有限变更→隔离层并版→可复看 |
 | `cli.py` | 普通入口 |
 | `demo.py` | 任务规定的全套演练（33 项断言） |
 
@@ -34,6 +35,29 @@
    - `SPLIT_SITE`（3-of-4）：任一处只拿 2 份都不足门限，整库交管安全；但西库断线时东库无法独力恢复。
    - 同一静态份额配置里两个方向相反，保障单只能二选一，档主签收或退件。
 7. **在途材料的灾备承诺**：交接未签收前该份位从有效柜存剔除，只按“缺这一份”评估态势。
+
+## 修裱施作端（restoration.py）
+
+相邻两页的合成书影只从恢复单里**核对通过**的 `delivered_pages` 取用。每一段可写区段
+由 卷次 / 页幅 / 校次 / 经签任务 共同确定；边界保存后，其它角色不能凭“两人再确认一次”
+而扩权。受托施作者只能改自己这一侧的接缝带，旁侧只读保留。
+
+```bash
+# 以恢复单开出经签任务并开界（页幅 1,2；东甲施作、西甲复查）
+python -m archive_coop.cli --root ./data sign-task T1 --volume V1 --order ORD_xxx \
+  --extent 1,2 --round 1 --implementer 东甲 --reviewer 西甲
+python -m archive_coop.cli --root ./data open-scope T1
+# 读回批准/延后与当前版本
+python -m archive_coop.cli --root ./data restoration SCP_T1
+# 换恢复页幅或换施作者角色（保存边界随 revision 实际变动）
+python -m archive_coop.cli --root ./data open-scope T1 --extent 2,3
+python -m archive_coop.cli --root ./data open-scope T1 --implementer 东乙
+```
+
+交付只走隔离层一路：旁页写批晚于离线准备时，受托者的有限标记先入隔离层，
+`reconcile` 在恢复联络后按版次并入新的完整可查版本。`--version` 可复看任一
+版本的校对页与已核准原始书影；`resolve --mark/--protection` 按摘要找回
+标记/临时保护记录对应的实际书影。
 
 ## 运行
 

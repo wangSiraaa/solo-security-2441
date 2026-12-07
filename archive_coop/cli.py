@@ -17,6 +17,7 @@ import sys
 
 from .cabinet import IssuingCabinet
 from .policy import POLICIES, build_guarantee
+from .restoration import RestorationBoard, RestorationError
 from .storage import Storage
 from .workbench import RecoveryError, Workbench
 
@@ -136,6 +137,78 @@ def cmd_demo(args):
     run_demo(args.root)
 
 
+def _board(args):
+    storage = Storage(args.root)
+    cabinet, bench = _get(storage)
+    return RestorationBoard(storage, bench)
+
+
+def cmd_sign(args):
+    pages = [int(x) for x in args.extent.split(",")]
+    board = _board(args)
+    _print(board.sign_task(
+        args.task, volume_id=args.volume, order_id=args.order,
+        page_extent=pages, review_round=args.round,
+        implementer=args.implementer, reviewer=args.reviewer,
+    ))
+
+
+def cmd_open(args):
+    board = _board(args)
+    pages = [int(x) for x in args.extent.split(",")] if args.extent else None
+    _print(board.open_scope(args.task, page_extent=pages, implementer=args.implementer))
+
+
+def cmd_mark(args):
+    board = _board(args)
+    span = [int(x) for x in args.span.split(",")]
+    try:
+        _print(board.apply_mark(
+            args.scope, actor=args.actor, page_no=args.page,
+            digest=args.digest, span=span, replacement=args.replacement,
+        ))
+    except (RestorationError, PermissionError) as exc:
+        print(f"[施作被拒] {exc}")
+        sys.exit(2)
+
+
+def cmd_stage(args):
+    board = _board(args)
+    span = [int(x) for x in args.span.split(",")]
+    _print(board.stage_review_mark(
+        args.scope, actor=args.actor, page_no=args.page,
+        digest=args.digest, span=span, replacement=args.replacement,
+    ))
+
+
+def cmd_reconcile(args):
+    _print(_board(args).reconcile(args.scope))
+
+
+def cmd_restoration(args):
+    board = _board(args)
+    if args.version:
+        _print(board.review_material(args.scope, version_id=args.version))
+    else:
+        _print(board.readback(args.scope))
+
+
+def cmd_confirm_position(args):
+    _print(_board(args).confirm_position(
+        args.scope, actor=args.actor, page_no=args.page, digest=args.digest,
+    ))
+
+
+def cmd_resolve(args):
+    board = _board(args)
+    if args.mark:
+        _print(board.resolve_mark(args.mark))
+    elif args.protection:
+        _print(board.resolve_protection(args.protection))
+    else:
+        raise SystemExit("需给 --mark 或 --protection")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="archive_coop", description="档案合作社：发份柜与恢复工作台")
     p.add_argument("--root", default="./archive_data", help="本地档案库目录")
@@ -178,6 +251,63 @@ def build_parser() -> argparse.ArgumentParser:
 
     dp = sub.add_parser("demo", help="运行任务规定的全套演练")
     dp.set_defaults(func=cmd_demo)
+
+    # ---- 修裱施作端（恢复工作台上的标注/边界） ----
+    sg = sub.add_parser("sign-task", help="以经签任务落实卷次/页幅/校次/施作者")
+    sg.add_argument("task")
+    sg.add_argument("--volume", required=True)
+    sg.add_argument("--order", required=True)
+    sg.add_argument("--extent", required=True, help="相邻两页，如 1,2")
+    sg.add_argument("--round", dest="round", type=int, required=True)
+    sg.add_argument("--implementer", required=True)
+    sg.add_argument("--reviewer", required=True)
+    sg.set_defaults(func=cmd_sign)
+
+    op = sub.add_parser("open-scope", help="由经签任务开出可查验施作边界")
+    op.add_argument("task")
+    op.add_argument("--extent", help="重新概括页幅，如 2,3")
+    op.add_argument("--implementer", help="重新概括施作者角色")
+    op.set_defaults(func=cmd_open)
+
+    mp = sub.add_parser("mark", help="受托者提交一次有限变更")
+    mp.add_argument("scope")
+    mp.add_argument("--actor", required=True)
+    mp.add_argument("--page", type=int, required=True)
+    mp.add_argument("--digest", required=True)
+    mp.add_argument("--span", required=True, help="字符区段，如 8,10")
+    mp.add_argument("--replacement", required=True)
+    mp.set_defaults(func=cmd_mark)
+
+    sp = sub.add_parser("stage", help="登记早班在相邻页的复查中标注")
+    sp.add_argument("scope")
+    sp.add_argument("--actor", required=True)
+    sp.add_argument("--page", type=int, required=True)
+    sp.add_argument("--digest", required=True)
+    sp.add_argument("--span", required=True)
+    sp.add_argument("--replacement", required=True)
+    sp.set_defaults(func=cmd_stage)
+
+    rp2 = sub.add_parser("reconcile", help="恢复联络后把隔离层按版次并入")
+    rp2.add_argument("scope")
+    rp2.set_defaults(func=cmd_reconcile)
+
+    rt = sub.add_parser("restoration", help="读回批准/延后与版本，或复看某版本")
+    rt.add_argument("scope")
+    rt.add_argument("--version", help="按版本号复看校对页与原始书影")
+    rt.set_defaults(func=cmd_restoration)
+
+    cpp = sub.add_parser("confirm-position", help="两人确认相邻位置（不扩权）")
+    cpp.add_argument("scope")
+    cpp.add_argument("--actor", required=True)
+    cpp.add_argument("--page", type=int, required=True)
+    cpp.add_argument("--digest", required=True)
+    cpp.set_defaults(func=cmd_confirm_position)
+
+    rs = sub.add_parser("resolve", help="按摘要找回标记/保护记录所指实际书影")
+    rs.add_argument("scope", nargs="?")
+    rs.add_argument("--mark")
+    rs.add_argument("--protection")
+    rs.set_defaults(func=cmd_resolve)
     return p
 
 
